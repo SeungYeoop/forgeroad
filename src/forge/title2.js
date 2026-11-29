@@ -96,7 +96,8 @@ export function buildTitle(sc, FG, o) {
   sc.tweens.add({ targets: glow, alpha: 0.16, duration: 1800, yoyo: !0, repeat: -1, ease: "Sine.easeInOut" });
   // ── 명령 띠: 모두 한 컨테이너 (아래에서 솟아오른다) ──
   const bar = sc.add.container(0, 0).setDepth(71).setScrollFactor(0);
-  const put = (o2) => (bar.add(o2), o2);
+  // 마우스 판정은 컨테이너가 아니라 각 물체의 scrollFactor를 쓴다 → 카메라가 훑어도 판정이 밀리지 않게 하나하나 고정
+  const put = (o2) => (bar.add(o2), o2.setScrollFactor?.(0), o2);
   put(sc.add.image(-4, BY, ALB.darkPanelKey(sc, W + 8, Hh - BY + 6, 11)).setOrigin(0));
   put(sc.add.graphics()).fillStyle(0x050406, 0.8).fillRect(0, BY - 2, W, 1).fillStyle(0xd8a860, 0.6).fillRect(0, BY - 1, W, 1);
   // 가운데 솟은 받침 + 쇠 방패
