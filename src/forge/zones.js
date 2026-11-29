@@ -7,6 +7,7 @@ import { ZBG, ZPAL } from "./bgzones.js";
 // 난이도는 줄 위치가 아니라 거점에서 떨어진 칸 수(고리)로 정한다 (diffDist).
 import { FR_REGIONS } from "./world.js";
 import { BESTIARY } from "./bestiary.js";
+import * as ALB from "./albkit.js";
 
 const VT = 32, ME = 6, POCKET = 5, ZLEN = 16, N = 3;
 // 원래 지역(그림 재료) 번호
@@ -262,95 +263,164 @@ export function exitList(z) {
   return out;
 }
 
-// ── 지도 그리기 (Hud 위에 겹친다) ─────────────────────
-// 정사각형 칸 7×7. 칸에는 색·표시만, 이름은 오른쪽 정보창(마우스를 올린 칸 / 지금 칸)에.
+// ── 지도 그리기 (Hud 위에 겹친다 · 알비온식 2026-11-29) ─────────────────────
+// 짙은 철판 창 · 왼쪽 = 종이 위 7×7 지도(층 이름 · 칸 = 구역) · 오른쪽 = 고른 칸 정보 + 범례
 export function drawMap(hud, R, cur, seen, extra = {}) {
   const { ot: W, xt: H, ct } = R;
   const objs = [];
   const add = (o, d = 0) => (objs.push(o), o.setScrollFactor?.(0), o.setDepth(460 + d), o);
-  add(hud.add.rectangle(0, 0, W, H, 0x06050a, 0.95).setOrigin(0).setInteractive());
-  add(hud.add.rectangle(10, 10, W - 20, H - 20).setOrigin(0).setStrokeStyle(1, 0x7a5434));
-  add(ct(hud, 20, 14, "구역 지도", "big", "#f2e6c4"));
-  add(ct(hud, W - 20, 18, "[M] 닫기", "tiny", "#a89070").setOrigin(1, 0));
-  const SZ = 38, GAP = 2, PITCH = SZ + GAP;
-  const GX = 104, GY = 48; // 격자 왼쪽 위
+  ALB.makeArt(hud);
+  const APRI = "#e2bf98", DIM = "#a89a8a", DS = ALB.darkStyle;
+  add(hud.add.rectangle(0, 0, W, H, 0x050408, 0.7).setOrigin(0).setInteractive());
+  const FX = 14, FY = 10, FW = W - 28, FH = H - 20;
+  add(hud.add.image(FX, FY, ALB.darkPanelKey(hud, FW, FH, 15)).setOrigin(0));
+  add(ct(hud, FX + 14, FY + 9, "구역 지도", "body", APRI, DS), 2);
+  const visited = ZONES.filter((z) => z.kind === "zone" && seen[z.id]).length;
+  add(ct(hud, FX + FW - 30, FY + 12, `밟은 구역 ${visited} / 48`, "tiny", DIM, DS).setOrigin(1, 0), 2);
+  const cl = add(hud.add.image(FX + FW - 20, FY + 8, "alb_close").setOrigin(0).setInteractive({ useHandCursor: !0 }), 3);
+  cl.on("pointerover", () => cl.setTexture("alb_close_hov"));
+  cl.on("pointerout", () => cl.setTexture("alb_close"));
+  cl.on("pointerdown", () => extra.onClose?.());
+  add(hud.add.rectangle(FX + 10, FY + 28, FW - 20, 1, 0x060607).setOrigin(0), 1);
+  add(hud.add.rectangle(FX + 10, FY + 29, FW - 20, 1, 0x4a4440).setOrigin(0), 1);
+  // 지도 종이
+  const SZ = 36, GAP = 3, PITCH = SZ + GAP;
+  const MX = FX + 12, MY = FY + 36, MW = 64 + 7 * PITCH + 10, MH = 7 * PITCH + 14;
+  add(hud.add.image(MX, MY, ALB.parchKey(hud, MW, MH, { seed: 51 })).setOrigin(0));
+  const GX = MX + 64, GY = MY + 8;
   const P = (x, y) => [GX + (x + N) * PITCH + SZ / 2, GY + (y + N) * PITCH + SZ / 2];
   const g = add(hud.add.graphics(), 1);
   const here = cur?.kind === "dungeon" ? zoneOfPocket(cur) : cur;
-  // 층 이름 (왼쪽)
   for (let y = -N; y <= N; y++) {
     const [, py] = P(-N, y);
-    add(ct(hud, GX - 6, py - 5, LAYER_NAME(y), "tiny", y < 0 ? "#9cc8ff" : y > 0 ? "#d0a070" : "#c8e090").setOrigin(1, 0), 2);
+    add(ct(hud, GX - 6, py - 5, LAYER_NAME(y), "tiny", y < 0 ? "#2a4a7a" : y > 0 ? "#6a3a14" : "#2a5a1a", ALB.inkStyle).setOrigin(1, 0), 2);
+    y && add(hud.add.rectangle(MX + 6, py + SZ / 2 + 1, GX - MX - 10, 1, 0x6a4a32, 0.25).setOrigin(0), 1);
   }
-  // 오른쪽 정보창
-  const IX = GX + 7 * PITCH + 18, IW = W - 20 - IX;
-  add(hud.add.rectangle(IX - 8, GY, IW + 8, 7 * PITCH - GAP, 0x140e18, 0.8).setOrigin(0).setStrokeStyle(1, 0x5a4030), 1);
-  const iName = add(ct(hud, IX, GY + 8, "", "body", "#f2e6c4"), 2);
-  const iSub = add(ct(hud, IX, GY + 28, "", "tiny", "#c8b898"), 2);
-  const iMore = add(ct(hud, IX, GY + 44, "", "tiny", "#a89070", { wordWrap: { width: IW - 8, useAdvancedWrap: !0 } }), 2);
+  // 오른쪽 정보
+  const IX = MX + MW + 10, IW = FX + FW - 12 - IX, IY = MY;
+  add(hud.add.rectangle(IX, IY, IW, MH, 0x060607, 0.55).setOrigin(0).setStrokeStyle(1, 0x3d3331), 1);
+  const iRing = add(hud.add.graphics(), 2);
+  const iName = add(ct(hud, IX + 22, IY + 8, "", "big", APRI, DS), 2);
+  const chips = [];
+  const chip = (x, y, label, col, st) => {
+    const t = ct(hud, 0, 0, label, "tiny", col, DS);
+    const w = Math.ceil(t.width) + 14;
+    chips.push(add(hud.add.image(x, y, ALB.pillKey(hud, w, 13, st)).setOrigin(0), 2), add(t.setPosition(x + w / 2, y + 2).setOrigin(0.5, 0), 3));
+    return w;
+  };
+  const rows = [];
   const info = (z) => {
-    if (!z) return void (iName.setText("거점").setColor("#ffe08a"), iSub.setText("안전 지대"), iMore.setText("갈림길 요새 · 서문·동문은 지상, 하늘 승강장은 하늘, 갱도 승강기는 지하로 이어진다."));
-    const D = dangerOf(z), s = seen[z.id] || here === z;
-    if (isLocked(z.id)) return void (iName.setText(`${z.name} (${lockTag(z.id)})`).setColor(isSealed(z.id) ? "#d07a70" : "#9a9aa0"), iSub.setText(`${LAYER_NAME(z.y)} · 아직 갈 수 없다`), iMore.setText(isSealed(z.id) ? "붉은 봉인이 길을 막고 있다. 아직 아무도 이 너머로 가지 못했다." : "이 지역은 다시 짓는 중이라 문이 닫혀 있다."));
-    iSub.setText(`${LAYER_NAME(z.y)} · ${D.name} ${D.label}`);
-    iName.setText(s ? z.name : "가 보지 않은 땅").setColor(s ? D.css : "#a89070");
-    const m = [];
-    here === z && m.push("지금 여기 있다");
-    z.boss && m.push("보스가 산다");
-    extra.dungeons?.includes(z.id) && m.push("이번 탐험에서 숨은 던전 입구를 봤다");
-    iMore.setText(m.join(" · "));
+    for (const o of [...chips, ...rows]) o.destroy();
+    chips.length = rows.length = 0;
+    iRing.clear();
+    const row = (k, a, b, col = "#f4e6d0") => {
+      const y = IY + 52 + k * 15;
+      k % 2 || rows.push(add(hud.add.rectangle(IX + 4, y - 2, IW - 8, 15, 0xffffff, 0.035).setOrigin(0), 2));
+      rows.push(add(ct(hud, IX + 10, y + 1, a, "tiny", DIM, DS), 3), add(ct(hud, IX + IW - 10, y + 1, b, "tiny", col, DS).setOrigin(1, 0), 3));
+    };
+    const ringOf = (c) => {
+      const rx = IX + 12, ry = IY + 16;
+      iRing.fillStyle(0x08080a).fillTriangle(rx - 6, ry, rx, ry - 6, rx + 6, ry).fillTriangle(rx - 6, ry, rx, ry + 6, rx + 6, ry);
+      iRing.fillStyle(c).fillTriangle(rx - 4, ry, rx, ry - 4, rx + 4, ry).fillTriangle(rx - 4, ry, rx, ry + 4, rx + 4, ry);
+    };
+    if (!z) {
+      ringOf(0xf0c860);
+      iName.setText("갈림길 요새").setColor("#f0d898");
+      chip(IX + 10, IY + 30, "거점", "#f0ece4", "steel");
+      row(0, "상태", "안전 지대");
+      row(1, "서문 · 동문", "지상");
+      row(2, "하늘 승강장", "낮은 하늘");
+      row(3, "갱도 승강기", "얕은 지하");
+      return;
+    }
+    const D = dangerOf(z), s = seen[z.id] || here === z, lk = isLocked(z.id);
+    ringOf(lk ? 0x5a5a60 : D.color);
+    iName.setText(lk ? z.name : s ? z.name : "가 보지 않은 땅").setColor(lk ? "#9a9aa0" : s ? APRI : DIM);
+    let cx = IX + 10;
+    cx += chip(cx, IY + 30, LAYER_NAME(z.y), "#f0ece4", "steel") + 4;
+    lk ? chip(cx, IY + 30, isSealed(z.id) ? "봉인" : lockTag(z.id), "#ff9a8a", "off") : chip(cx, IY + 30, `${D.name} · ${D.label}`, D.css, "navy");
+    let k = 0;
+    row(k++, "상태", lk ? "갈 수 없다" : here === z ? "지금 여기" : s ? "가 본 곳" : "미답", here === z ? "#f0d898" : "#f4e6d0");
+    lk || row(k++, "세기 단계", `${z.lvl + 1} / 12`);
+    row(k++, "지역 보스", z.boss ? (extra.bossKills?.[z.reg?.boss] ? "토벌함" : "있음") : "없음", z.boss ? "#ff9a8a" : "#f4e6d0");
+    const B = BESTIARY[z.id];
+    if (B && !lk) {
+      const ids = Object.values(B.bands).flat().map((m) => m.id);
+      row(k++, "발견한 몬스터", `${ids.filter((id) => extra.codex?.[id]).length} / ${ids.length}`);
+    }
+    const AR = { L: "◀ 서", R: "동 ▶", U: "▲ 위", D: "▼ 아래" };
+    lk || row(k++, "출구", exitList(z).filter((e) => AR[e.at]).map((e) => AR[e.at]).join("  "));
+    extra.dungeons?.includes(z.id) && row(k++, "숨은 던전", "입구 발견", "#c090ff");
+    // 구역 소개 (가 본 곳만)
+    const ds = s && !lk ? extra.desc?.[z.id] : null;
+    ds && rows.push(add(hud.add.rectangle(IX + 8, IY + 58 + k * 15, IW - 16, 1, 0x3d3331).setOrigin(0), 2), add(ct(hud, IX + 10, IY + 64 + k * 15, ds, "tiny", "#c8b8a0", { ...DS, wordWrap: { width: IW - 20, useAdvancedWrap: !0 }, lineSpacing: 3 }), 3));
   };
   // 칸
   for (let y = -N; y <= N; y++)
     for (let x = -N; x <= N; x++) {
-      const [px, py] = P(x, y);
-      const h2 = SZ / 2;
+      const [px, py] = P(x, y), h2 = SZ / 2, L = px - h2, T = py - h2;
       const hit = add(hud.add.rectangle(px, py, SZ, SZ, 0, 0).setInteractive({ useHandCursor: !0 }), 4);
+      // 칸 그림자 + 쇠 테
+      g.fillStyle(0x2a1408, 0.35).fillRect(L + 1, T + 2, SZ, SZ);
       if (!x && !y) {
-        g.fillStyle(0x4a3418, 1).fillRect(px - h2, py - h2, SZ, SZ);
-        g.lineStyle(2, 0xffe08a, 1).strokeRect(px - h2, py - h2, SZ, SZ);
-        add(ct(hud, px, py, "거점", "tiny", "#ffe08a").setOrigin(0.5), 2);
+        g.fillStyle(0x25262a).fillRect(L, T, SZ, SZ).fillStyle(0x3a2a18).fillRect(L + 2, T + 2, SZ - 4, SZ - 4);
+        g.lineStyle(2, 0xf0c860).strokeRect(L + 1, T + 1, SZ - 2, SZ - 2);
+        // 거점 문장: 작은 탑
+        g.fillStyle(0xd8c8a0).fillRect(px - 6, py - 4, 12, 11).fillRect(px - 8, py - 8, 4, 5).fillRect(px - 2, py - 10, 4, 7).fillRect(px + 4, py - 8, 4, 5);
+        g.fillStyle(0x3a2a18).fillRect(px - 2, py + 1, 4, 6);
         hit.on("pointerover", () => info(null));
-        continue;
-      }
-      const z = CELLS[key(x, y)], D = dangerOf(z), s = seen[z.id];
-      if (isLocked(z.id)) {
-        // 공사 중: 어두운 칸 + 빗금 + 자물쇠
-        const sl = isSealed(z.id);
-        g.fillStyle(sl ? 0x2a1214 : 0x1c1a20, 1).fillRect(px - h2, py - h2, SZ, SZ);
-        g.lineStyle(1, sl ? 0x7a3a34 : 0x5a5860, 1).strokeRect(px - h2, py - h2, SZ, SZ);
-        for (let k = -SZ; k < SZ; k += 7) g.lineStyle(1, sl ? 0x4a2024 : 0x3a3840, 1).lineBetween(px - h2 + Math.max(0, k), py - h2 + Math.max(0, -k), px - h2 + Math.min(SZ, k + SZ), py - h2 + Math.min(SZ, SZ - k));
-        g.fillStyle(0x9a9aa0, 1).fillRect(px - 5, py - 1, 10, 8);
-        g.lineStyle(2, 0x9a9aa0, 1).strokeCircle(px, py - 3, 4);
-        g.fillStyle(0x1c1a20, 1).fillRect(px - 4, py - 3, 8, 2);
-        hit.on("pointerover", () => info(z));
         hit.on("pointerout", () => info(here ?? null));
         continue;
       }
-      g.fillStyle(D.color, s ? 0.6 : 0.16).fillRect(px - h2, py - h2, SZ, SZ);
-      g.lineStyle(1, D.color, s ? 1 : 0.45).strokeRect(px - h2, py - h2, SZ, SZ);
-      // 층 표시: 하늘 = 위쪽 띠, 지하 = 아래쪽 띠
-      y < 0 && g.fillStyle(0xcfe6ff, s ? 0.5 : 0.18).fillRect(px - h2 + 2, py - h2 + 2, SZ - 4, 3);
-      y > 0 && g.fillStyle(0x6a4a2a, s ? 0.8 : 0.3).fillRect(px - h2 + 2, py + h2 - 5, SZ - 4, 3);
-      z.boss && (g.fillStyle(0x140e18, 1).fillRect(px + h2 - 10, py - h2 + 3, 7, 7), g.fillStyle(0xff6050, 1).fillRect(px + h2 - 9, py - h2 + 4, 5, 5));
-      extra.dungeons?.includes(z.id) && g.fillStyle(DANGER[4].color, 1).fillTriangle(px - h2 + 3, py - h2 + 10, px - h2 + 11, py - h2 + 10, px - h2 + 7, py - h2 + 3);
-      s && g.fillStyle(0xffffff, 0.85).fillCircle(px, py + 3, 2);
+      const z = CELLS[key(x, y)], D = dangerOf(z), s = seen[z.id];
+      g.fillStyle(0x25262a).fillRect(L, T, SZ, SZ);
+      if (isLocked(z.id)) {
+        const sl = isSealed(z.id);
+        g.fillStyle(sl ? 0x3a1a1c : 0x2a2a30).fillRect(L + 1, T + 1, SZ - 2, SZ - 2);
+        for (let k = 2; k < SZ * 2; k += 6) g.lineStyle(1, sl ? 0x5a2428 : 0x3a3a42, 1).lineBetween(L + 1 + Math.max(0, k - SZ + 2), T + 1 + Math.min(k, SZ - 2), L + 1 + Math.min(k, SZ - 2), T + 1 + Math.max(0, k - SZ + 2));
+        // 자물쇠
+        g.fillStyle(0x08080a).fillRect(px - 6, py - 2, 12, 10);
+        g.fillStyle(0x9a9aa2).fillRect(px - 5, py - 1, 10, 8);
+        g.lineStyle(2, 0x9a9aa2).strokeCircle(px, py - 4, 4);
+        g.fillStyle(0x2a2a30).fillRect(px - 1, py + 1, 2, 4);
+      } else {
+        g.fillStyle(s ? D.color : 0x6a5a48, s ? 0.85 : 0.55).fillRect(L + 1, T + 1, SZ - 2, SZ - 2);
+        s || g.fillStyle(D.color, 0.35).fillRect(L + 1, T + 1, SZ - 2, SZ - 2);
+        // 위쪽 밝은 선 · 아래 어두운 선 (볼록한 판)
+        g.fillStyle(0xffffff, s ? 0.3 : 0.12).fillRect(L + 1, T + 1, SZ - 2, 1);
+        g.fillStyle(0x000000, 0.3).fillRect(L + 1, T + SZ - 2, SZ - 2, 1);
+        // 층 표시: 하늘 = 위 구름 띠, 지하 = 아래 흙 띠
+        y < 0 && g.fillStyle(0xe8f4ff, s ? 0.55 : 0.2).fillRect(L + 3, T + 3, SZ - 6, 2);
+        y > 0 && g.fillStyle(0x3a2414, s ? 0.75 : 0.35).fillRect(L + 3, T + SZ - 5, SZ - 6, 2);
+        s && g.fillStyle(0xffffff, 0.9).fillCircle(px, py + 2, 2);
+        if (z.boss) {
+          // 보스: 붉은 방패
+          const bx = L + SZ - 9, by = T + 3;
+          g.fillStyle(0x08080a).fillTriangle(bx - 1, by + 3, bx + 8, by + 3, bx + 3.5, by + 10).fillRect(bx - 1, by - 1, 9, 5);
+          g.fillStyle(0xc02a2a).fillTriangle(bx, by + 3, bx + 7, by + 3, bx + 3.5, by + 8).fillRect(bx, by, 7, 4);
+        }
+        extra.dungeons?.includes(z.id) && g.fillStyle(0x08080a).fillTriangle(L + 2, T + 12, L + 12, T + 12, L + 7, T + 2).fillStyle(0xa060e0).fillTriangle(L + 4, T + 11, L + 10, T + 11, L + 7, T + 5);
+      }
       if (here === z) {
-        const ring = add(hud.add.rectangle(px, py, SZ + 2, SZ + 2).setStrokeStyle(2, 0xffffff), 3);
-        hud.tweens.add({ targets: ring, alpha: 0.2, duration: 600, yoyo: !0, repeat: -1 });
+        const ring = add(hud.add.rectangle(px, py, SZ + 2, SZ + 2).setStrokeStyle(2, 0xf0c860), 3);
+        hud.tweens.add({ targets: ring, alpha: 0.25, duration: 600, yoyo: !0, repeat: -1 });
       }
       hit.on("pointerover", () => info(z));
       hit.on("pointerout", () => info(here ?? null));
     }
   info(here ?? null);
-  // 범례
-  let ly = GY + 7 * PITCH - GAP - 66;
+  // 범례 (오른쪽 아래)
+  let ly = IY + MH - 72;
+  add(hud.add.rectangle(IX + 8, ly - 6, IW - 16, 1, 0x3d3331).setOrigin(0), 2);
   for (const D of DANGER.slice(1)) {
-    add(hud.add.rectangle(IX, ly + 3, 7, 7, D.color).setOrigin(0), 2);
-    add(ct(hud, IX + 12, ly, `${D.name} · ${D.label}`, "tiny", D.css), 2);
-    ly += 12;
+    add(hud.add.rectangle(IX + 10, ly + 2, 8, 8, D.color).setOrigin(0).setStrokeStyle(1, 0x08080a), 2);
+    add(ct(hud, IX + 24, ly, `${D.name} · ${D.label}`, "tiny", D.css, DS), 2);
+    ly += 13;
   }
-  add(ct(hud, IX, ly + 2, "■ 보스  ▲ 숨은 던전  · 가 본 곳", "tiny", "#a89070"), 2);
-  add(ct(hud, IX, ly + 14, "빗금 칸 = 공사 중 · 붉은 빗금 = 봉인 (갈 수 없다)", "tiny", "#9a9aa0"), 2);
+  const lg = add(hud.add.graphics(), 2);
+  lg.fillStyle(0xc02a2a).fillRect(IX + 10, ly + 2, 8, 8);
+  add(ct(hud, IX + 24, ly, "보스", "tiny", "#f4e6d0", DS), 2);
+  lg.fillStyle(0x9a9aa2).fillRect(IX + 74, ly + 3, 8, 7);
+  add(ct(hud, IX + 88, ly, "잠김", "tiny", "#f4e6d0", DS), 2);
   return objs;
 }

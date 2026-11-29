@@ -5,7 +5,7 @@ import * as UK from "./uikit.js";
 import * as ALB from "./albkit.js";
 import { HOOKS } from "./codex.js";
 // 지역 소개 한 줄 (로딩 화면 · 2026-11-28)
-const DESC = {
+export const DESC = {
   g1_0: "바람이 풀을 빗질하는 초원. 갈림길 요새를 나서면 처음 만나는 땅이다.",
   g0_m1: "구름 위 탁상 고원. 목동들의 풀밭과 돌 오두막이 하늘에 떠 있다.",
   g1_m1: "옛 석공들이 하늘에 놓은 돌다리 도시. 출렁다리 아래로는 끝없는 낭떠러지다.",

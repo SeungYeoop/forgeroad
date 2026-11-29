@@ -6,7 +6,7 @@ import * as ATMO from "./atmo.js";
 import * as DEPTH from "./depth.js";
 import * as NATANIM from "./natanim.js";
 import * as DEV from "./devices.js";
-import { showLoad } from "./loadscreen.js";
+import { showLoad, DESC as ZONE_DESC } from "./loadscreen.js";
 import { warmProps, prepaintStep } from "./terrain.js";
 import * as PROPS from "./props3d.js";
 import * as FOES from "./foes/core.js";
@@ -32,6 +32,7 @@ import { bossRun6 } from "./foes/boss6.js";
 import { interp } from "./interp.js";
 import * as SP from "./spells.js";
 import * as ZN from "./zones.js";
+import * as WM from "./worldmap.js";
 import * as ZG from "./natgen.js";
 import * as CHS from "./chests.js";
 import { biomeOf } from "./terrprof.js";
@@ -2913,6 +2914,7 @@ export function hudCreate(hud) {
   hud.input.keyboard.on("keydown-B", () => toggleRecall(hud.run));
   hud.input.keyboard.on("keydown-V", () => toggleDestiny(hud));
   hud.input.keyboard.on("keydown-M", () => toggleMap(hud));
+  WM.warmMap();
   hud.events.once("shutdown", () => (hud.frMap = null));
 }
 export function hudUpdate(hud) {
@@ -5688,7 +5690,7 @@ function toggleMap(hud) {
   }
   const run = hud.run;
   if (!run?.fr) return;
-  hud.frMap = ZN.drawMap(hud, R, zoneOfPlayer(run), sd().seen ?? {}, { dungeons: run.fr.dgSeen ?? [] });
+  hud.frMap = WM.drawMap(hud, R, zoneOfPlayer(run), sd().seen ?? {}, { dungeons: run.fr.dgSeen ?? [], codex: R.it.data.codex ?? {}, bossKills: R.it.data.bossKills ?? {}, desc: ZONE_DESC, onClose: () => hud.frMap && toggleMap(hud) });
   R.j.play("open");
 }
 
@@ -5966,18 +5968,30 @@ function buildDestiny(scene) {
   D.hl = scene.add.graphics();
   world.add(D.hl);
   const ui = (x, y, s, size, col, o = {}) => add(ct(scene, x, y, s, size, col, { stroke: "#05060c", strokeThickness: 3, ...o }), 6);
-  add(scene.add.rectangle(0, 0, W, 34, 0x05060c, 0.88).setOrigin(0), 5);
-  ui(14, 8, "운명 보드", "big", "#ffe6a0");
-  ui(W - 14, 13, "끌어서 이동 · 휠 확대/축소 · V·Esc 닫기", "tiny", "#9a96b8").setOrigin(1, 0);
-  add(scene.add.rectangle(0, H - 52, W, 52, 0x05060c, 0.9).setOrigin(0), 5);
-  add(scene.add.rectangle(0, H - 52, W, 1, 0xd8a840, 0.7).setOrigin(0), 5);
-  D.t1 = ui(14, H - 46, "", "body", "#ffffff");
-  D.t2 = ui(14, H - 24, "", "tiny", "#c8c0e0");
+  // 알비온식 위·아래 짙은 철판 띠 (2026-11-29) — 조작 안내 글 없음
+  ALB.makeArt(scene);
+  add(scene.add.image(-4, -6, ALB.darkPanelKey(scene, W + 8, 38, 17)).setOrigin(0), 5);
+  add(scene.add.rectangle(0, 32, W, 1, 0xd8a860, 0.6).setOrigin(0), 5);
+  add(ct(scene, 14, 9, "운명 보드", "body", "#e2bf98", ALB.darkStyle), 6);
+  // 직업 레벨 요약 (위 띠 오른쪽)
+  let sx0 = W - 36;
+  for (const C of [...IT.destinyWeb()].reverse()) {
+    const t = add(ct(scene, sx0, 11, `${IT.levelOf(`c:${C.id}`)}`, "small", "#f4e6d0", ALB.darkStyle).setOrigin(1, 0), 6);
+    const n2 = add(ct(scene, sx0 - t.width - 4, 12, C.name, "tiny", "#a89a8a", ALB.darkStyle).setOrigin(1, 0), 6);
+    sx0 -= t.width + n2.width + 16;
+  }
+  const cl = add(scene.add.image(W - 22, 8, "alb_close").setOrigin(0).setInteractive({ useHandCursor: !0 }), 7);
+  cl.on("pointerover", () => cl.setTexture("alb_close_hov"));
+  cl.on("pointerout", () => cl.setTexture("alb_close"));
+  cl.on("pointerdown", () => closeDestiny(scene));
+  add(scene.add.image(-4, H - 50, ALB.darkPanelKey(scene, W + 8, 56, 18)).setOrigin(0), 5);
+  add(scene.add.rectangle(0, H - 51, W, 1, 0xd8a860, 0.6).setOrigin(0), 5);
+  D.t1 = add(ct(scene, 14, H - 43, "", "body", "#e2bf98", ALB.darkStyle), 6);
+  D.t2 = add(ct(scene, 14, H - 22, "", "tiny", "#c8b8a0", { ...ALB.darkStyle, wordWrap: { width: W - 28, useAdvancedWrap: !0 } }), 6);
   const fp = (f, nxt) => (nxt ? `명성 ${Math.floor(f)} / ${nxt}` : `명성 ${Math.floor(f)}`);
   const nextTier = (lv) => IT.TIER_LV.findIndex((x, t) => t >= 2 && lv < x);
   D.info = (n) => {
-    if (!n) return (D.t1.setText("운명 보드"), D.t2.setText("직업 → 계통 → 장비 전문화 · 계통 레벨이 오르면 그 계통의 장착 티어가 열린다 · 끼고 싸울 때만 오른다"));
-    if (n.kind === "root") return (D.t1.setText("운명"), D.t2.setText("높은 티어 지역의 강한 적일수록 명성을 많이 준다 · 정예 x3 · 희귀 정예 x8 · 보스 x10"));
+    if (!n || n.kind === "root") return (D.t1.setText("운명"), D.t2.setText("높은 티어 지역의 강한 적일수록 명성을 많이 준다 · 정예 x3 · 희귀 정예 x8 · 보스 x10"));
     const k = n.kind === "class" ? `c:${n.C.id}` : n.kind === "line" ? n.L.key : `i:${n.id}`;
     const lv = IT.levelOf(k), f = IT.fameOf(k), nx = lv < IT.LV_MAX ? IT.levelNeed(lv + 1) : 0;
     const fame = nx ? `명성 ${Math.floor(f)} / ${nx}` : `명성 ${Math.floor(f)}`;
@@ -6012,7 +6026,7 @@ function buildDestiny(scene) {
     }
     return best;
   };
-  D.tip = add(ct(scene, 0, 0, "", "small", "#ffffff", { backgroundColor: "#141020ee", padding: { x: 5, y: 3 } }), 8).setVisible(!1);
+  D.tip = add(ct(scene, 0, 0, "", "small", "#f4e6d0", { backgroundColor: "#1a1a1ef0", padding: { x: 6, y: 3 } }), 8).setVisible(!1);
   const tipName = (n) => (n.kind === "root" ? "운명" : n.kind === "class" ? `${n.C.name}  ${IT.levelOf(`c:${n.C.id}`)}레벨` : n.kind === "line" ? `${n.L.name}  ${IT.levelOf(n.L.key)}레벨 · T${IT.lineTier(n.L.key)}` : `${IT.BASE[n.id]?.name ?? n.id}  ${IT.specLevel(n.id)}레벨`);
   const hover = (n, px, py) => {
     n && D.tip.setPosition(Math.min(W - D.tip.width - 4, px + 12), Math.max(36, py - 22));

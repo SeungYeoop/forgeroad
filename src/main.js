@@ -8445,11 +8445,24 @@ function bn(A) {
 // 소리: 새 합성 엔진 (주소에 ?audio=old 를 붙이면 옛 소리로 비교)
 const j = typeof location !== "undefined" && /[?&]audio=old/.test(location.search) ? new Dn() : new AudioEngine();
 typeof window !== "undefined" && (window.__audio = j);
+// 글꼴 높이 기억 (2026-11-29): Phaser가 글자마다 캔버스 픽셀을 읽어 높이를 재서(getImageData) 글자가 많은 화면이 몇 초씩 멈췄다
+const CT_METRICS = {};
 function ct(A, S, T, C, E = "body", R = q.text, h = {}) {
   h.stroke && qLight[R] && (R = qLight[R]);
   const m = E === "small" ? ii : E === "tiny" ? Di : E === "big" || E === "title" ? Ms : ei,
     t = E === "small" ? 10 : E === "tiny" ? 8 : E === "big" ? 15 : E === "title" ? 30 : 12;
-  return A.add.text(S, T, C, { fontFamily: m, fontSize: `${t}px`, color: R, ...h });
+  const st = { fontFamily: m, fontSize: `${t}px`, color: R, ...h };
+  const mk = `${st.fontFamily}|${st.fontSize}|${st.fontStyle ?? ""}`;
+  !st.metrics && CT_METRICS[mk] && (st.metrics = CT_METRICS[mk]);
+  const o = A.add.text(S, T, C, st);
+  if (!CT_METRICS[mk] && !h.metrics) {
+    let ok = !0;
+    try {
+      ok = !document.fonts || document.fonts.check(`${st.fontSize} ${st.fontFamily}`);
+    } catch (e) {}
+    ok && (CT_METRICS[mk] = o.style.getTextMetrics());
+  }
+  return o;
 }
 function Ce(A, S, T, C, E, R = "ui_panel") {
   return A.add.nineslice(S, T, R, void 0, C, E, 6, 6, 6, 6).setOrigin(0, 0);

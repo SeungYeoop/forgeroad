@@ -26,13 +26,41 @@ const VN = (x, y, s, seed) => {
   const a = H(ix, iy, seed), b = H(ix + 1, iy, seed), c = H(ix, iy + 1, seed), d = H(ix + 1, iy + 1, seed);
   return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 };
+// 픽셀은 먼저 배열에 쓰고 마지막에 한 번만 캔버스에 붙인다 (2026-11-29)
+//   예전엔 점마다 fillRect를 불러, Phaser가 캔버스를 읽을 때(getImageData) 큰 창 하나에 몇 초씩 걸렸다
+//   그리기 함수가 캔버스 기능(drawImage 등)을 쓰면 그 순간까지 쓴 점을 붙이고, 그 뒤로는 캔버스에 바로 그린다
 function cv(w, h, draw) {
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
-  const x = c.getContext("2d");
-  const r = (a, b, ww, hh, col, al = 1) => ((x.globalAlpha = al), (x.fillStyle = hex(col)), x.fillRect(Math.round(a), Math.round(b), Math.round(ww), Math.round(hh)), (x.globalAlpha = 1));
+  const ctx = c.getContext("2d");
+  const img = ctx.createImageData(w, h), D = img.data;
+  let direct = !1;
+  const flush = () => direct || ((direct = !0), ctx.putImageData(img, 0, 0));
+  const r = (a, b, ww, hh, col, al = 1) => {
+    if (direct) return void ((ctx.globalAlpha = al), (ctx.fillStyle = hex(col)), ctx.fillRect(Math.round(a), Math.round(b), Math.round(ww), Math.round(hh)), (ctx.globalAlpha = 1));
+    const x0 = Math.max(0, Math.round(a)), y0 = Math.max(0, Math.round(b)), x1 = Math.min(w, Math.round(a) + Math.round(ww)), y1 = Math.min(h, Math.round(b) + Math.round(hh));
+    const cr = (col >> 16) & 255, cg = (col >> 8) & 255, cb = col & 255;
+    for (let y = y0; y < y1; y++)
+      for (let x = x0; x < x1; x++) {
+        const o = (y * w + x) * 4;
+        if (al >= 1) (D[o] = cr), (D[o + 1] = cg), (D[o + 2] = cb), (D[o + 3] = 255);
+        else {
+          const da = D[o + 3] / 255, oa = al + da * (1 - al);
+          if (oa <= 0) continue;
+          D[o] = Math.round((cr * al + D[o] * da * (1 - al)) / oa);
+          D[o + 1] = Math.round((cg * al + D[o + 1] * da * (1 - al)) / oa);
+          D[o + 2] = Math.round((cb * al + D[o + 2] * da * (1 - al)) / oa);
+          D[o + 3] = Math.round(oa * 255);
+        }
+      }
+  };
+  const x = new Proxy(ctx, {
+    get: (t, p) => (flush(), typeof t[p] === "function" ? t[p].bind(t) : t[p]),
+    set: (t, p, v) => (flush(), (t[p] = v), !0),
+  });
   draw(r, x);
+  flush();
   return c;
 }
 const put = (scene, k, c) => (scene.textures.exists(k) || scene.textures.addCanvas(k, c), k);
